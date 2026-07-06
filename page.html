@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bot | Rant</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  </head>
+  <body class="bg-red-50 min-h-screen flex flex-col justify-between font-sans">
+    <header class="bg-red-600 text-white shadow-md p-4 text-center">
+      <h1 class="text-2xl font-bold tracking-wide"> Konsultan AI Bot</h1>
+      <p class="text-xs text-red-100 mt-1">
+        Coba tanyakan tentang apa yang menurut kamu menyimpang
+      </p>
+    </header>
+
+    <main
+      class="flex-grow max-w-3xl w-full mx-auto p-4 overflow-y-auto flex flex-col space-y-4"
+      id="chat-container"
+    >
+      <div
+        class="bg-white border-l-4 border-red-500 rounded-r-lg p-4 shadow-sm"
+        id="welcome-message"
+      >
+        <p class="text-red-800 font-medium">Selamat datang!</p>
+        <p class="text-gray-600 text-sm mt-1">
+          Ketikkan sesuatu di kolom bawah untuk memulai percakapan dengan AI.
+          Anda juga bisa menyertakan file gambar!
+        </p>
+      </div>
+    </main>
+
+    <footer
+      class="bg-white border-t border-red-100 p-4 sticky bottom-0 shadow-lg"
+    >
+      <div class="max-w-3xl w-full mx-auto flex flex-col">
+        <!-- Preview file yang dipilih sebelum dikirim -->
+        <div
+          id="image-preview-container"
+          class="hidden flex items-center space-x-2 bg-red-100 p-2 rounded-lg mb-2 text-xs text-red-800 font-medium w-fit"
+        >
+          <span id="file-name-preview"></span>
+          <button
+            type="button"
+            id="cancel-image-btn"
+            class="text-red-600 hover:text-red-800 font-bold ml-1 focus:outline-none"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form id="prompt-form" class="flex space-x-2 items-center">
+          <!-- Input File Tersembunyi -->
+          <input type="file" id="image-input" accept="image/*" class="hidden" />
+
+          <!-- Tombol Pemicu Upload Gambar -->
+          <button
+            type="button"
+            id="upload-trigger-btn"
+            class="bg-gray-100 hover:bg-gray-200 border border-red-200 p-3 rounded-lg text-gray-600 transition flex items-center justify-center"
+            title="Tambah Gambar"
+          >
+            📎
+          </button>
+
+          <input
+            type="text"
+            id="user-input"
+            placeholder="Ketik pesan atau perintah di sini..."
+            required
+            class="flex-grow p-3 border border-red-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent transition"
+          />
+          <button
+            type="submit"
+            id="submit-btn"
+            class="bg-red-600 hover:bg-red-700 text-white font-semibold px-6 py-3 rounded-lg transition duration-200 active:scale-95 shadow-md flex items-center"
+          >
+            Kirim
+          </button>
+        </form>
+      </div>
+    </footer>
+
+    <script>
+      const form = document.getElementById("prompt-form");
+      const input = document.getElementById("user-input");
+      const chatContainer = document.getElementById("chat-container");
+      const submitBtn = document.getElementById("submit-btn");
+      const welcomeMessage = document.getElementById("welcome-message");
+
+      // Elemen baru untuk fitur upload gambar
+      const imageInput = document.getElementById("image-input");
+      const uploadTriggerBtn = document.getElementById("upload-trigger-btn");
+      const imagePreviewContainer = document.getElementById(
+        "image-preview-container",
+      );
+      const fileNamePreview = document.getElementById("file-name-preview");
+      const cancelImageBtn = document.getElementById("cancel-image-btn");
+
+      // Array global untuk menyimpan riwayat percakapan agar bersifat multi-turn
+      let conversationHistory = [];
+
+      // Trigger klik ke input file tersembunyi saat tombol ikon klip diklik
+      uploadTriggerBtn.addEventListener("click", () => {
+        imageInput.click();
+      });
+
+      // Tampilkan preview kecil ketika file gambar berhasil dipilih
+      imageInput.addEventListener("change", () => {
+        if (imageInput.files && imageInput.files[0]) {
+          fileNamePreview.textContent = `Gambar: ${imageInput.files[0].name}`;
+          imagePreviewContainer.classList.remove("hidden");
+        }
+      });
+
+      // Reset file gambar jika user menekan tombol batal (✕)
+      cancelImageBtn.addEventListener("click", () => {
+        imageInput.value = "";
+        imagePreviewContainer.classList.add("hidden");
+        fileNamePreview.textContent = "";
+      });
+
+      // Fungsi pembantu untuk membuat gelembung chat (User atau AI)
+      function appendMessage(role, text) {
+        // Hapus pesan sambutan jika ini pesan pertama
+        if (welcomeMessage) welcomeMessage.remove();
+
+        const messageDiv = document.createElement("div");
+        messageDiv.className = `max-w-[80%] rounded-lg p-3 shadow-sm ${
+          role === "user"
+            ? "bg-red-600 text-white self-end rounded-tr-none"
+            : "bg-white border border-red-100 text-gray-800 self-start rounded-tl-none"
+        }`;
+
+        // Struktur teks di dalamnya
+        messageDiv.innerHTML = `
+        <span class="block text-[10px] uppercase font-bold tracking-wider mb-1 ${role === "user" ? "text-red-200" : "text-red-500"}">
+          ${role === "user" ? "Anda" : "AI"}
+        </span>
+        <p class="whitespace-pre-wrap text-sm leading-relaxed">${text}</p>
+      `;
+
+        chatContainer.appendChild(messageDiv);
+        // Otomatis scroll layar ke baris chat paling bawah
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+      }
+
+      // Fungsi utama menangani pengiriman form
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const text = input.value.trim();
+        if (!text) return;
+
+        // Cek apakah ada file gambar yang sedang dipilih
+        const hasImage = imageInput.files && imageInput.files[0];
+
+        appendMessage("user", hasImage ? `[Gambar dikirim] ${text}` : text);
+        input.value = ""; // Kosongkan form input
+
+        conversationHistory.push({ role: "user", text });
+
+        submitBtn.disabled = true;
+        submitBtn.classList.add("opacity-50", "cursor-not-allowed");
+        submitBtn.innerText = "Memikirkan...";
+
+        try {
+          let response;
+
+          // DINAMIS: Ganti endpoint berdasarkan kondisi ada gambar atau tidak
+          if (hasImage) {
+            // Gunakan FormData untuk mengirim file biner dan teks ke /api/img
+            const formData = new FormData();
+            formData.append("image", imageInput.files[0]);
+            formData.append("message", text);
+
+            response = await fetch("/api/img", {
+              method: "POST",
+              body: formData,
+            });
+          } else {
+            // Tetap gunakan JSON biasa untuk chat teks biasa ke /api/chat
+            response = await fetch("/api/chat", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ conversation: conversationHistory }),
+            });
+          }
+
+          const data = await response.json();
+
+          // Sesuaikan pengambilan data (data.result untuk chat biasa, atau data.reply untuk endpoint gambar)
+          const replyText = data.result || data.reply;
+
+          if (response.ok && replyText) {
+            appendMessage("model", replyText);
+            // Masukkan balasan AI ke riwayat agar percakapan tetap nyambung
+            conversationHistory.push({ role: "model", text: replyText });
+          } else {
+            // Tangani jika ada pesan error dari backend
+            appendMessage(
+              "model",
+              `Gagal memproses data: ${data.error || "Terjadi kesalahan sistem."}`,
+            );
+          }
+        } catch (error) {
+          // Tangani jika server mati atau ada kendala jaringan
+          appendMessage(
+            "model",
+            `Koneksi Error: Pastikan server backend Node.js Anda berjalan dengan benar.`,
+          );
+          console.error(error);
+        } finally {
+          // Reset status loading tombol dan input gambar setelah selesai
+          submitBtn.disabled = false;
+          submitBtn.classList.remove("opacity-50", "cursor-not-allowed");
+          submitBtn.innerText = "Kirim";
+
+          if (hasImage) {
+            imageInput.value = "";
+            imagePreviewContainer.classList.add("hidden");
+            fileNamePreview.textContent = "";
+          }
+        }
+      });
+    </script>
+  </body>
+</html>
